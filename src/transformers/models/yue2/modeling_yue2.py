@@ -245,7 +245,7 @@ class YuE2Attention(nn.Module):
         hidden_states: torch.Tensor,
         position_embeddings: tuple[torch.Tensor, torch.Tensor],
         attention_mask: torch.Tensor | None,
-        past_key_values: Cache | None = None,
+        cache: Cache | None = None,
         **kwargs: Unpack[FlashAttentionKwargs],
     ) -> tuple[torch.Tensor, torch.Tensor | None]:
         input_shape = hidden_states.shape[:-1]
@@ -258,8 +258,8 @@ class YuE2Attention(nn.Module):
         cos, sin = position_embeddings
         query_states, key_states = apply_rotary_pos_emb(query_states, key_states, cos, sin)
 
-        if past_key_values is not None:
-            key_states, value_states = past_key_values.update(key_states, value_states, self.layer_idx)
+        if cache is not None:
+            key_states, value_states = cache.update(key_states, value_states, self.layer_idx, kwargs=kwargs)
 
         attention_interface: Callable = ALL_ATTENTION_FUNCTIONS.get_interface(
             self.config._attn_implementation, eager_attention_forward
@@ -309,7 +309,7 @@ class YuE2DecoderLayer(GradientCheckpointingLayer):
         hidden_states: torch.Tensor,
         attention_mask: torch.Tensor | None = None,
         position_ids: torch.LongTensor | None = None,
-        past_key_values: Cache | None = None,
+        cache: Cache | None = None,
         use_cache: bool | None = False,
         position_embeddings: tuple[torch.Tensor, torch.Tensor] | None = None,
         is_latent: bool = False,
@@ -328,7 +328,7 @@ class YuE2DecoderLayer(GradientCheckpointingLayer):
             hidden_states=hidden_states,
             attention_mask=attention_mask,
             position_ids=position_ids,
-            past_key_values=past_key_values,
+            cache=cache,
             use_cache=use_cache,
             position_embeddings=position_embeddings,
             **kwargs,
@@ -463,7 +463,7 @@ class YuE2Model(YuE2PreTrainedModel):
         timesteps: torch.Tensor | None = None,
         attention_mask: torch.Tensor | None = None,
         position_ids: torch.LongTensor | None = None,
-        past_key_values: Cache | None = None,
+        cache: Cache | None = None,
         inputs_embeds: torch.FloatTensor | None = None,
         use_cache: bool | None = None,
         **kwargs: Unpack[TransformersKwargs],
@@ -471,12 +471,10 @@ class YuE2Model(YuE2PreTrainedModel):
         r"""
         audio_latents (`torch.FloatTensor` of shape `(batch_size, num_frames, latent_dim)`, *optional*):
             Noisy acoustic latents, in place of `input_ids`: the layers then run their `nar_*` weights, with the latents
-            attending to `past_key_values` (the cache of the tokens that condition them) and to each other in both
+            attending to `cache` (the cache of the tokens that condition them) and to each other in both
             directions. Two positions of zeros frame the latents, so the outputs hold `num_frames + 2` positions.
         timesteps (`torch.Tensor` of shape `(batch_size,)`, *optional*):
             Flow-matching time of `audio_latents`, from 1 (noise) to 0 (data), after the shift of the time schedule.
-        past_key_values (<fill_type>):
-            <fill_docstring>
         """
         is_latent = audio_latents is not None
         if is_latent:
@@ -491,15 +489,15 @@ class YuE2Model(YuE2PreTrainedModel):
         if inputs_embeds is None:
             inputs_embeds = self.embed_tokens(input_ids)
 
-        if use_cache and past_key_values is None:
-            past_key_values = DynamicCache(config=self.config)
+        if use_cache and cache is None:
+            cache = DynamicCache(config=self.config)
 
         if position_ids is None:
             if attention_mask is not None and attention_mask.ndim == 2:
                 # positions skip the left padding, as `generate` derives them
                 position_ids = attention_mask.long().cumsum(-1)[:, -inputs_embeds.shape[1] :] - 1
             else:
-                past_seen_tokens = past_key_values.get_seq_length() if past_key_values is not None else 0
+                past_seen_tokens = cache.get_seq_length() if cache is not None else 0
                 position_ids = torch.arange(inputs_embeds.shape[1], device=inputs_embeds.device) + past_seen_tokens
                 position_ids = position_ids.unsqueeze(0)
 
@@ -507,7 +505,7 @@ class YuE2Model(YuE2PreTrainedModel):
             "config": self.config,
             "inputs_embeds": inputs_embeds,
             "attention_mask": attention_mask,
-            "past_key_values": past_key_values,
+            "cache": cache,
         }
         if is_latent:
             # the latents see the whole cached prefix and each other
@@ -527,7 +525,7 @@ class YuE2Model(YuE2PreTrainedModel):
                 attention_mask=attention_mask,
                 position_embeddings=position_embeddings,
                 position_ids=position_ids,
-                past_key_values=past_key_values,
+                cache=cache,
                 use_cache=use_cache,
                 is_latent=is_latent,
                 **kwargs,
@@ -536,7 +534,7 @@ class YuE2Model(YuE2PreTrainedModel):
         hidden_states = self.norm(hidden_states)
         return BaseModelOutputWithPast(
             last_hidden_state=hidden_states,
-            past_key_values=past_key_values if use_cache else None,
+            cache=cache if use_cache else None,
         )
 
     def embed_audio_latents(self, audio_latents: torch.FloatTensor, timesteps: torch.Tensor) -> torch.FloatTensor:
@@ -582,7 +580,7 @@ class YuE2ForConditionalGeneration(YuE2PreTrainedModel, YuE2GenerationMixin):
         timesteps: torch.Tensor | None = None,
         attention_mask: torch.Tensor | None = None,
         position_ids: torch.LongTensor | None = None,
-        past_key_values: Cache | None = None,
+        cache: Cache | None = None,
         inputs_embeds: torch.FloatTensor | None = None,
         labels: torch.LongTensor | None = None,
         use_cache: bool | None = None,
@@ -592,12 +590,10 @@ class YuE2ForConditionalGeneration(YuE2PreTrainedModel, YuE2GenerationMixin):
         r"""
         audio_latents (`torch.FloatTensor` of shape `(batch_size, num_frames, latent_dim)`, *optional*):
             Noisy acoustic latents, in place of `input_ids`: the model then predicts their flow-matching `velocity`,
-            conditioned on the tokens cached in `past_key_values`. Each `audio_latents` call appends its positions to the
+            conditioned on the tokens cached in `cache`. Each `audio_latents` call appends its positions to the
             cache; crop it back to the tokens before the next call.
         timesteps (`torch.Tensor` of shape `(batch_size,)`, *optional*):
             Flow-matching time of `audio_latents`, from 1 (noise) to 0 (data), after the shift of the time schedule.
-        past_key_values (<fill_type>):
-            <fill_docstring>
         labels (`torch.LongTensor` of shape `(batch_size, sequence_length)`, *optional*):
             Labels of the autoregressive tokens for the language modeling loss. Indices should either be in
             `[0, ..., config.vocab_size]` or -100 (masked).
@@ -611,7 +607,7 @@ class YuE2ForConditionalGeneration(YuE2PreTrainedModel, YuE2GenerationMixin):
             timesteps=timesteps,
             attention_mask=attention_mask,
             position_ids=position_ids,
-            past_key_values=past_key_values,
+            cache=cache,
             inputs_embeds=inputs_embeds,
             use_cache=use_cache,
             **kwargs,
@@ -632,13 +628,13 @@ class YuE2ForConditionalGeneration(YuE2PreTrainedModel, YuE2GenerationMixin):
             loss=loss,
             logits=logits,
             velocity=velocity,
-            past_key_values=outputs.past_key_values,
+            cache=outputs.cache,
             hidden_states=outputs.hidden_states,
             attentions=outputs.attentions,
         )
 
     def get_audio_latent_velocity(
-        self, audio_latents: torch.FloatTensor, timesteps: torch.Tensor, past_key_values: Cache
+        self, audio_latents: torch.FloatTensor, timesteps: torch.Tensor, cache: Cache
     ) -> torch.FloatTensor:
         """
         Flow-matching velocity of `audio_latents` conditioned on the cached tokens, leaving the cache as it was.
@@ -648,13 +644,13 @@ class YuE2ForConditionalGeneration(YuE2PreTrainedModel, YuE2GenerationMixin):
                 Noisy acoustic latents.
             timesteps (`torch.Tensor` of shape `(batch_size,)`):
                 Their flow-matching time, after the shift of the time schedule.
-            past_key_values (`Cache`):
+            cache (`Cache`):
                 The cache of the tokens that condition the latents.
         """
-        num_cached_tokens = past_key_values.get_seq_length()
-        velocity = self(audio_latents=audio_latents, timesteps=timesteps, past_key_values=past_key_values).velocity
+        num_cached_tokens = cache.get_seq_length()
+        velocity = self(audio_latents=audio_latents, timesteps=timesteps, cache=cache).velocity
         # drop the latent positions this call appended
-        past_key_values.crop(num_cached_tokens - past_key_values.get_seq_length())
+        cache.crop(num_cached_tokens - cache.get_seq_length())
         return velocity
 
 

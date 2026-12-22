@@ -212,8 +212,6 @@ IGNORE_NON_TESTED = [
     "VibeVoiceAcousticTokenizerEncoderModel",
     "PocketTTSAudioTokenizerEncoderModel",
     "PocketTTSAudioTokenizerDecoderModel",
-    "YuE2AcousticTokenizerEncoderModel",
-    "YuE2AcousticTokenizerDecoderModel",
     "MimiEncoderModel",
     "MimiDecoderModel",
     "DiffusionGemmaDecoderModel",
@@ -480,6 +478,8 @@ IGNORE_NON_AUTO_CONFIGURED = (
         "UnlimitedOcrTextModel",  # Building part of bigger (tested) model
         "UnlimitedOcrVisionModel",  # Building part of bigger (tested) model
         "VibeVoiceModel",  # Building part of a bigger model
+        "Zonos3MiniForConditionalGeneration",  # no auto class: its `generate` output is decoded by the processor
+        "Zonos3SmallForConditionalGeneration",  # no auto class: its `generate` output is decoded by the processor
     ]
 )
 

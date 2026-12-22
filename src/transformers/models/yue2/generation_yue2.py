@@ -409,12 +409,12 @@ class YuE2GenerationMixin(GenerationMixin):
         for start in range(0, num_frames, chunk_size):
             end = min(start + chunk_size, num_frames)
             tokens = torch.cat([prompt, codec[start:end], music_end])[None].to(self.device)
-            past_key_values = DynamicCache(config=config)
-            self(input_ids=tokens, past_key_values=past_key_values, use_cache=True, logits_to_keep=1)
-            latents.append(self._solve_flow(noise[start:end], past_key_values, num_flow_steps))
+            cache = DynamicCache(config=config)
+            self(input_ids=tokens, cache=cache, use_cache=True, logits_to_keep=1)
+            latents.append(self._solve_flow(noise[start:end], cache, num_flow_steps))
         return torch.cat(latents)
 
-    def _solve_flow(self, noise: torch.FloatTensor, past_key_values, num_flow_steps: int) -> torch.FloatTensor:
+    def _solve_flow(self, noise: torch.FloatTensor, cache, num_flow_steps: int) -> torch.FloatTensor:
         """
         Integrates the flow-matching ODE from the noise (time 1) to the latents (time 0) with `num_flow_steps` midpoint
         steps, in the model's dtype, as the original.
@@ -424,10 +424,10 @@ class YuE2GenerationMixin(GenerationMixin):
         step_size = 1.0 / num_flow_steps
         for step in range(num_flow_steps):
             time = 1.0 - step * step_size
-            velocity = self.get_audio_latent_velocity(state, self._get_flow_timestep(time, dtype), past_key_values)
+            velocity = self.get_audio_latent_velocity(state, self._get_flow_timestep(time, dtype), cache)
             midpoint = state - velocity * (step_size / 2)
             velocity = self.get_audio_latent_velocity(
-                midpoint, self._get_flow_timestep(time - step_size / 2, dtype), past_key_values
+                midpoint, self._get_flow_timestep(time - step_size / 2, dtype), cache
             )
             state = state - velocity * step_size
         return state[0].float().cpu()

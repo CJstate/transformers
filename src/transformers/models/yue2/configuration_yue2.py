@@ -69,7 +69,6 @@ class YuE2Config(PreTrainedConfig):
     """
 
     model_type = "yue2"
-    keys_to_ignore_at_inference = ["past_key_values"]
     default_theta = 1000000.0
 
     vocab_size: int = positive_int_field(default=184704)

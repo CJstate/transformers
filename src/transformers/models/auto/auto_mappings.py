@@ -869,10 +869,17 @@ CONFIG_MAPPING_NAMES = OrderedDict(
         ("yue2_acoustic_tokenizer_decoder", "YuE2AcousticTokenizerDecoderConfig"),
         ("yue2_acoustic_tokenizer_encoder", "YuE2AcousticTokenizerEncoderConfig"),
         ("yue2_vae", "YuE2AcousticTokenizerConfig"),
+        ("zac", "ZacConfig"),
+        ("zac_decoder", "ZacDecoderConfig"),
+        ("zac_encoder", "ZacEncoderConfig"),
         ("zamba", "ZambaConfig"),
         ("zamba2", "Zamba2Config"),
         ("zaya", "ZayaConfig"),
         ("zoedepth", "ZoeDepthConfig"),
+        ("zonos3_mini", "Zonos3MiniConfig"),
+        ("zonos3_mini_speaker_encoder", "Zonos3MiniSpeakerEncoderConfig"),
+        ("zonos3_small", "Zonos3SmallConfig"),
+        ("zonos3_small_audio_encoder", "Zonos3SmallAudioEncoderConfig"),
     ]
 )
 
@@ -1205,6 +1212,10 @@ SPECIAL_MODEL_TYPE_TO_MODULE_NAME = OrderedDict(
         ("yue2_acoustic_tokenizer_decoder", "yue2_acoustic_tokenizer"),
         ("yue2_acoustic_tokenizer_encoder", "yue2_acoustic_tokenizer"),
         ("yue2_vae", "yue2_acoustic_tokenizer"),
+        ("zac_decoder", "zac"),
+        ("zac_encoder", "zac"),
+        ("zonos3_mini_speaker_encoder", "zonos3_mini"),
+        ("zonos3_small_audio_encoder", "zonos3_small"),
     ]
 )
 
@@ -1288,6 +1299,8 @@ FEATURE_EXTRACTOR_MAPPING_NAMES = OrderedDict(
         ("wavtokenizer", "WavTokenizerFeatureExtractor"),
         ("whisper", "WhisperFeatureExtractor"),
         ("xcodec2", "Xcodec2FeatureExtractor"),
+        ("zac", "ZacFeatureExtractor"),
+        ("zonos3_mini", "Zonos3MiniFeatureExtractor"),
     ]
 )
 
@@ -1464,6 +1477,8 @@ PROCESSOR_MAPPING_NAMES = OrderedDict(
         ("wav2vec2-bert", "Wav2Vec2BertProcessor"),
         ("whisper", "WhisperProcessor"),
         ("yue2", "YuE2Processor"),
+        ("zonos3_mini", "Zonos3MiniProcessor"),
+        ("zonos3_small", "Zonos3SmallProcessor"),
     ]
 )
 

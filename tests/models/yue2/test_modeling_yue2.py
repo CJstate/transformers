@@ -19,9 +19,11 @@ from transformers import GenerationConfig, YuE2Config
 from transformers.testing_utils import require_torch, require_torch_accelerator, slow, torch_device
 from transformers.utils import is_torch_available
 
+from ..._helpers import ids_tensor
 from ...test_configuration_common import ConfigTester
 from ...test_memory_cleanup_mixin import MemoryCleanupMixin
-from ...test_modeling_common import ModelTesterMixin, ids_tensor
+from ...test_modeling_common import ModelTesterMixin
+from ...unittest_compat import UnittestCompatMixin
 
 
 if is_torch_available():
@@ -124,7 +126,7 @@ class YuE2ModelTester:
 
 
 @require_torch
-class YuE2ModelTest(ModelTesterMixin, unittest.TestCase):
+class YuE2ModelTest(ModelTesterMixin, UnittestCompatMixin):
     all_model_classes = (YuE2Model, YuE2ForConditionalGeneration) if is_torch_available() else ()
     # `generate` produces songs from the prompts of `YuE2Processor` (an open score or the start of the music), not
     # continuations of arbitrary token prompts as the common generation tests expect: see `test_generate*` below
@@ -157,25 +159,23 @@ class YuE2ModelTest(ModelTesterMixin, unittest.TestCase):
         return YuE2ForConditionalGeneration(self.model_tester.get_config()).to(torch_device).eval()
 
     def _prefill(self, model, input_ids, attention_mask=None):
-        past_key_values = DynamicCache(config=model.config)
+        cache = DynamicCache(config=model.config)
         with torch.no_grad():
-            model(input_ids=input_ids, attention_mask=attention_mask, past_key_values=past_key_values, use_cache=True)
-        return past_key_values
+            model(input_ids=input_ids, attention_mask=attention_mask, cache=cache, use_cache=True)
+        return cache
 
     def test_audio_latent_velocity(self):
         model = self._get_model()
         input_ids = ids_tensor([1, 5], self.model_tester.text_vocab_size).to(torch_device)
-        past_key_values = self._prefill(model, input_ids)
+        cache = self._prefill(model, input_ids)
         latents = torch.randn(1, 6, self.model_tester.latent_dim, device=torch_device)
         with torch.no_grad():
-            velocity = model.get_audio_latent_velocity(
-                latents, torch.tensor([0.5], device=torch_device), past_key_values
-            )
+            velocity = model.get_audio_latent_velocity(latents, torch.tensor([0.5], device=torch_device), cache)
         self.assertEqual(velocity.shape, latents.shape)
         # the cache is left as it was, for the next step of the ODE
-        self.assertEqual(past_key_values.get_seq_length(), 5)
+        self.assertEqual(cache.get_seq_length(), 5)
         with torch.no_grad():
-            again = model.get_audio_latent_velocity(latents, torch.tensor([0.5], device=torch_device), past_key_values)
+            again = model.get_audio_latent_velocity(latents, torch.tensor([0.5], device=torch_device), cache)
         torch.testing.assert_close(again, velocity)
 
     def test_audio_latent_velocity_padding(self):
@@ -189,14 +189,14 @@ class YuE2ModelTest(ModelTesterMixin, unittest.TestCase):
 
             padded_ids = torch.cat([torch.full((1, 3), 20, device=torch_device), input_ids], dim=1)
             prefix_mask = torch.cat([torch.zeros(1, 3), torch.ones(1, 5)], dim=1).long().to(torch_device)
-            past_key_values = self._prefill(model, padded_ids, prefix_mask)
+            cache = self._prefill(model, padded_ids, prefix_mask)
             # the mask of the cached prefix and the latents (their two framing positions included)
             attention_mask = torch.cat([prefix_mask, torch.ones(1, 8, dtype=torch.long, device=torch_device)], dim=1)
             velocity = model(
                 audio_latents=latents,
                 timesteps=timesteps,
                 attention_mask=attention_mask,
-                past_key_values=past_key_values,
+                cache=cache,
             ).velocity
         torch.testing.assert_close(velocity, expected, rtol=1e-4, atol=1e-5)
 
